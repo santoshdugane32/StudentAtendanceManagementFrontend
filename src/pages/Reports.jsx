@@ -126,7 +126,36 @@ export default function Reports() {
   }
 
   useEffect(() => {
-    loadReports();
+    let cancelled = false;
+
+    async function fetchInitial() {
+      try {
+        const [studentsData, attendanceData] = await Promise.all([
+          apiRequest('/api/students'),
+          apiRequest('/api/attendance'),
+        ]);
+
+        if (cancelled) return;
+
+        setStudents(Array.isArray(studentsData) ? studentsData : []);
+        setAttendance(Array.isArray(attendanceData) ? attendanceData : []);
+        setError('');
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Unable to load attendance reports.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchInitial();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Dropdown options come from actual student records.

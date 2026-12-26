@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   UserPlus,
@@ -18,6 +18,7 @@ import {
   LockKeyhole,
 } from 'lucide-react';
 import { apiRequest } from '../services/api';
+import { assignmentKey } from '../utils/assignmentUtils';
 
 const initialForm = {
   name: '',
@@ -28,12 +29,15 @@ const initialForm = {
 const departments = [
   { value: 'CSE', label: 'Computer Science (CSE)' },
   { value: 'ECE', label: 'Electronics & Communication (ECE)' },
-  { value: 'Civil', label: 'Civil Engineering' },
-  { value: 'Mechanical', label: 'Mechanical Engineering' },
+  { value: 'CIVIL', label: 'Civil Engineering (CIVIL)' },
+  { value: 'MECH', label: 'Mechanical Engineering (MECH)' },
   { value: 'Electrical', label: 'Electrical Engineering' },
   { value: 'ISE', label: 'Information Science (ISE)' },
   { value: 'AIML', label: 'AI & Machine Learning (AIML)' },
 ];
+
+const years = ['1st Year', '2nd Year', '3rd Year', '4th Year'];
+const sections = ['A', 'B', 'C', 'D'];
 
 const inputClass =
   'w-full rounded-xl border border-slate-200 bg-white py-3 pl-11 pr-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-blue-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10';
@@ -126,6 +130,166 @@ export default function TeacherRegistration() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [createdTeacher, setCreatedTeacher] = useState(null);
+
+  const [newAssignments, setNewAssignments] = useState([]);
+  const [draftYear, setDraftYear] = useState('1st Year');
+  const [draftSection, setDraftSection] = useState('A');
+
+  const [teachersList, setTeachersList] = useState([]);
+  const [teachersLoading, setTeachersLoading] = useState(true);
+  const [teachersError, setTeachersError] = useState('');
+  const [teachersLoaded, setTeachersLoaded] = useState(false);
+  const teachersRequestInFlightRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const [selectedTeacherId, setSelectedTeacherId] = useState('');
+  const [editAssignments, setEditAssignments] = useState([]);
+  const [editDept, setEditDept] = useState('CSE');
+  const [editYear, setEditYear] = useState('1st Year');
+  const [editSection, setEditSection] = useState('A');
+  const [assignSaving, setAssignSaving] = useState(false);
+  const [assignMessage, setAssignMessage] = useState('');
+  const [assignError, setAssignError] = useState('');
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const loadTeachers = useCallback(async () => {
+    if (teachersRequestInFlightRef.current) {
+      return;
+    }
+    teachersRequestInFlightRef.current = true;
+    setTeachersLoading(true);
+    setTeachersError('');
+
+    try {
+      const list = await apiRequest('/api/teachers');
+      if (!Array.isArray(list)) {
+        throw new Error('The server returned an unexpected teacher list format.');
+      }
+      if (!isMountedRef.current) return;
+      setTeachersList(list);
+      setTeachersLoaded(true);
+      setTeachersError('');
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      const detail = err?.message ? ` ${err.message}` : '';
+      setTeachersError(
+        `Existing teachers could not be loaded.${detail}`
+      );
+    } finally {
+      teachersRequestInFlightRef.current = false;
+      if (isMountedRef.current) {
+        setTeachersLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function fetchTeachers() {
+      if (teachersRequestInFlightRef.current) {
+        return;
+      }
+      teachersRequestInFlightRef.current = true;
+      try {
+        const list = await apiRequest('/api/teachers');
+        if (!Array.isArray(list)) {
+          throw new Error('The server returned an unexpected teacher list format.');
+        }
+        if (cancelled) return;
+        setTeachersList(list);
+        setTeachersLoaded(true);
+        setTeachersError('');
+      } catch (err) {
+        if (cancelled) return;
+        const detail = err?.message ? ` ${err.message}` : '';
+        setTeachersError(`Existing teachers could not be loaded.${detail}`);
+      } finally {
+        teachersRequestInFlightRef.current = false;
+        if (!cancelled) {
+          setTeachersLoading(false);
+        }
+      }
+    }
+
+    fetchTeachers();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [createdTeacher]);
+
+  function addInitialAssignment() {
+    if (!form.department) {
+      setError('Select a department before adding a class assignment.');
+      return;
+    }
+    const candidate = {
+      department: form.department,
+      year: draftYear,
+      section: draftSection,
+    };
+    const candidateKey = assignmentKey(candidate);
+    const exists = newAssignments.some((a) => assignmentKey(a) === candidateKey);
+    if (exists) return;
+    setNewAssignments((prev) => [...prev, candidate]);
+    setError('');
+  }
+
+  function handleSelectTeacher(teacherId) {
+    setSelectedTeacherId(teacherId);
+    setAssignMessage('');
+    setAssignError('');
+    const match = teachersList.find((t) => String(t.id) === String(teacherId));
+    setEditAssignments(Array.isArray(match?.assignments) ? match.assignments : []);
+  }
+
+  function addEditAssignment() {
+    const candidate = {
+      department: editDept,
+      year: editYear,
+      section: editSection,
+    };
+    const candidateKey = assignmentKey(candidate);
+    const exists = editAssignments.some((a) => assignmentKey(a) === candidateKey);
+    if (exists) return;
+    setEditAssignments((prev) => [...prev, candidate]);
+  }
+
+  async function saveTeacherAssignments() {
+    if (!selectedTeacherId) return;
+    setAssignSaving(true);
+    setAssignMessage('');
+    setAssignError('');
+    try {
+      const updated = await apiRequest(`/api/teachers/${selectedTeacherId}/assignments`, {
+        method: 'PUT',
+        body: JSON.stringify(
+          editAssignments.map((a) => ({
+            department: a.department,
+            year: a.year,
+            section: a.section,
+          }))
+        ),
+      });
+      setEditAssignments(Array.isArray(updated) ? updated : []);
+      setTeachersList((prev) =>
+        prev.map((t) =>
+          String(t.id) === String(selectedTeacherId) ? { ...t, assignments: updated } : t
+        )
+      );
+      setAssignMessage('Teaching assignments saved successfully.');
+    } catch (err) {
+      setAssignError(err.message || 'Unable to save teaching assignments.');
+    } finally {
+      setAssignSaving(false);
+    }
+  }
 
   const currentStep = createdTeacher ? 3 : emailVerified ? 3 : otpSent ? 2 : 1;
 
@@ -242,6 +406,7 @@ export default function TeacherRegistration() {
           name: form.name.trim(),
           email: form.email.trim(),
           department: form.department,
+          assignments: newAssignments,
         }),
       });
 
@@ -258,6 +423,7 @@ export default function TeacherRegistration() {
 
   function resetForm() {
     setForm(initialForm);
+    setNewAssignments([]);
     setOtp('');
     setOtpSent(false);
     setEmailVerified(false);
@@ -506,6 +672,63 @@ export default function TeacherRegistration() {
                     </span>
                   </FormField>
 
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <p className="mb-2 text-xs font-semibold text-slate-700">
+                      Initial Class Assignments <span className="font-normal text-slate-400">(optional)</span>
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        value={draftYear}
+                        onChange={(e) => setDraftYear(e.target.value)}
+                        aria-label="Assignment year"
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"
+                      >
+                        {years.map((y) => (
+                          <option key={y} value={y}>{y}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={draftSection}
+                        onChange={(e) => setDraftSection(e.target.value)}
+                        aria-label="Assignment section"
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700"
+                      >
+                        {sections.map((s) => (
+                          <option key={s} value={s}>Sec {s}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={addInitialAssignment}
+                        className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                      >
+                        Add Class
+                      </button>
+                    </div>
+                    {newAssignments.length > 0 && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {newAssignments.map((a, idx) => (
+                          <span
+                            key={assignmentKey(a)}
+                            className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700"
+                          >
+                            {a.department} · {a.year} · Sec {a.section}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setNewAssignments((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label="Remove assignment"
+                              className="text-blue-500 hover:text-blue-800"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     type="submit"
                     disabled={saving || !emailVerified}
@@ -606,6 +829,165 @@ export default function TeacherRegistration() {
             )}
           </main>
         </div>
+
+        {/* Admin workflow: assign/update classes for existing teachers */}
+        <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <h3 className="text-lg font-bold text-slate-900">
+            Manage Existing Teacher Assignments
+          </h3>
+          <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+            Teachers without assigned classes cannot view students or mark attendance.
+          </p>
+
+          <div className="mt-4">
+            {teachersLoading && (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm text-slate-600"
+              >
+                <LoaderCircle size={17} className="animate-spin text-blue-600" />
+                Loading existing teachers...
+              </div>
+            )}
+
+            {!teachersLoading && teachersError && (
+              <div
+                role="alert"
+                className="flex flex-col gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3.5 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="flex items-start gap-2">
+                  <CircleAlert size={18} className="mt-0.5 shrink-0" />
+                  <p>{teachersError}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={loadTeachers}
+                  disabled={teachersLoading}
+                  className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <RefreshCw size={14} />
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {!teachersLoading && !teachersError && teachersLoaded && teachersList.length === 0 && (
+              <p
+                role="status"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-sm text-slate-600"
+              >
+                No teachers found yet. Register a teacher above to assign classes.
+              </p>
+            )}
+
+            {!teachersLoading && !teachersError && teachersList.length > 0 && (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <select
+                  value={selectedTeacherId}
+                  onChange={(e) => handleSelectTeacher(e.target.value)}
+                  aria-label="Select teacher to manage"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-blue-500 sm:min-w-[260px]"
+                >
+                  <option value="">Select a teacher...</option>
+                  {teachersList.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.email}) — {t.assignments?.length || 0} class(es)
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+
+          {selectedTeacherId && (
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <select
+                  value={editDept}
+                  onChange={(e) => setEditDept(e.target.value)}
+                  aria-label="Edit assignment department"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
+                >
+                  {departments.map((d) => (
+                    <option key={d.value} value={d.value}>{d.label}</option>
+                  ))}
+                </select>
+                <select
+                  value={editYear}
+                  onChange={(e) => setEditYear(e.target.value)}
+                  aria-label="Edit assignment year"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
+                >
+                  {years.map((y) => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+                <select
+                  value={editSection}
+                  onChange={(e) => setEditSection(e.target.value)}
+                  aria-label="Edit assignment section"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700"
+                >
+                  {sections.map((s) => (
+                    <option key={s} value={s}>Sec {s}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={addEditAssignment}
+                  className="rounded-lg border border-blue-200 bg-white px-3 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                >
+                  Add Class
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {editAssignments.length === 0 ? (
+                  <p className="text-xs text-amber-700">No classes assigned (fail-closed: zero access).</p>
+                ) : (
+                  editAssignments.map((a, idx) => (
+                    <span
+                      key={assignmentKey(a)}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700"
+                    >
+                      {a.department} · {a.year} · Sec {a.section}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditAssignments((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label="Remove existing assignment"
+                        className="text-blue-500 hover:text-blue-800"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={saveTeacherAssignments}
+                disabled={assignSaving}
+                className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60"
+              >
+                {assignSaving ? 'Saving...' : 'Save Assignments'}
+              </button>
+            </div>
+          )}
+
+          {assignMessage && (
+            <p role="status" className="mt-3 text-sm text-emerald-700">
+              {assignMessage}
+            </p>
+          )}
+          {assignError && (
+            <p role="alert" className="mt-3 text-sm text-rose-700">
+              {assignError}
+            </p>
+          )}
+        </section>
       </div>
     </div>
   );

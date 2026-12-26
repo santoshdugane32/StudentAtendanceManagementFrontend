@@ -14,31 +14,29 @@ import {
   AlertCircle,
 } from 'lucide-react';
 
-const API_BASE_URL = 'http://localhost:8081';
+import { apiRequest } from '../services/api';
+import { getTodayInKolkata } from '../utils/dateUtils';
+import {
+  assignmentKey,
+  matchesAssignment,
+} from '../utils/assignmentUtils';
 
-function getToday() {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
+async function fetchTeacherDashboardData() {
+  const [teacherData, studentsData, attendanceData] = await Promise.all([
+    apiRequest('/api/teachers/me'),
+    apiRequest('/api/students'),
+    apiRequest('/api/attendance'),
+  ]);
 
-  return `${year}-${month}-${day}`;
-}
-
-async function fetchApi(path, token) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(
-      `Could not load ${path}. Server returned ${response.status}.`
-    );
+  if (!Array.isArray(studentsData) || !Array.isArray(attendanceData)) {
+    throw new Error('The server returned an unexpected data format.');
   }
 
-  return response.json();
+  return {
+    teacherProfile: teacherData && typeof teacherData === 'object' ? teacherData : null,
+    activeStudents: studentsData.filter((student) => student.active !== false),
+    attendanceRecords: attendanceData,
+  };
 }
 
 function StatCard({ title, value, description, icon: Icon }) {
@@ -64,15 +62,15 @@ function StatCard({ title, value, description, icon: Icon }) {
 export default function TeacherDashboard() {
   const navigate = useNavigate();
 
+  const [teacher, setTeacher] = useState(null);
+  const [selectedAssignmentKey, setSelectedAssignmentKey] = useState('ALL');
   const [students, setStudents] = useState([]);
   const [attendance, setAttendance] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   async function loadDashboard() {
-    const token = sessionStorage.getItem('jwtToken');
-
-    if (!token) {
+    if (!sessionStorage.getItem('jwtToken')) {
       navigate('/login', { replace: true });
       return;
     }
@@ -81,17 +79,10 @@ export default function TeacherDashboard() {
     setError('');
 
     try {
-      const [studentsData, attendanceData] = await Promise.all([
-        fetchApi('/api/students', token),
-        fetchApi('/api/attendance', token),
-      ]);
-
-      if (!Array.isArray(studentsData) || !Array.isArray(attendanceData)) {
-        throw new Error('The server returned an unexpected data format.');
-      }
-
-      setStudents(studentsData.filter((student) => student.active !== false));
-      setAttendance(attendanceData);
+      const { teacherProfile, activeStudents, attendanceRecords } = await fetchTeacherDashboardData();
+      setTeacher(teacherProfile);
+      setStudents(activeStudents);
+      setAttendance(attendanceRecords);
     } catch (err) {
       setError(err.message || 'Unable to load dashboard data.');
     } finally {
@@ -100,22 +91,73 @@ export default function TeacherDashboard() {
   }
 
   useEffect(() => {
-    loadDashboard();
-  }, []);
+    if (!sessionStorage.getItem('jwtToken')) {
+      navigate('/login', { replace: true });
+      return;
+    }
+
+    let cancelled = false;
+
+    async function fetchInitial() {
+      try {
+        const { teacherProfile, activeStudents, attendanceRecords } = await fetchTeacherDashboardData();
+
+        if (cancelled) return;
+
+        setTeacher(teacherProfile);
+        setStudents(activeStudents);
+        setAttendance(attendanceRecords);
+        setError('');
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Unable to load dashboard data.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchInitial();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
 
   function handleLogout() {
     sessionStorage.removeItem('jwtToken');
     navigate('/login', { replace: true });
   }
 
-  const today = getToday();
+  const assignments = Array.isArray(teacher?.assignments) ? teacher.assignments : [];
+  const activeAssignment =
+    selectedAssignmentKey === 'ALL'
+      ? null
+      : assignments.find((a) => assignmentKey(a) === selectedAssignmentKey) || null;
 
-  const todayAttendance = attendance.filter((record) => {
+  const visibleStudents = activeAssignment
+    ? students.filter((student) => matchesAssignment(student, activeAssignment))
+    : students;
+
+  const today = getTodayInKolkata();
+  const visibleStudentIds = new Set(
+    visibleStudents.map((student) => String(student.id))
+  );
+
+  // Filter attendance to the selected assigned class (display convenience only; backend enforces scope).
+  const visibleAttendance = activeAssignment
+    ? attendance.filter((record) => visibleStudentIds.has(String(record.studentId)))
+    : attendance;
+
+  // Restrict today's counts to active visible students so the numerator and denominator match.
+  const todayAttendance = visibleAttendance.filter((record) => {
     const recordDate = String(record.date || '').slice(0, 10);
-    return recordDate === today;
+    return recordDate === today && visibleStudentIds.has(String(record.studentId));
   });
 
-  // Count one attendance record per student for today.
+  // Count one attendance record per active student for today.
   const latestByStudent = new Map();
 
   todayAttendance.forEach((record) => {
@@ -129,13 +171,13 @@ export default function TeacherDashboard() {
   const absentCount = todayRecords.filter(
     (record) => record.status === 'ABSENT'
   ).length;
-  const markedCount = todayRecords.length;
+  const markedCount = presentCount + absentCount;
   const attendancePercentage =
-    students.length > 0
-      ? Math.round((presentCount / students.length) * 100)
+    visibleStudents.length > 0
+      ? Math.min(100, Math.max(0, Math.round((presentCount / visibleStudents.length) * 100)))
       : 0;
 
-  const recentAttendance = [...attendance]
+  const recentAttendance = [...visibleAttendance]
     .sort((a, b) => {
       const dateA = new Date(a.markedAt || a.date).getTime();
       const dateB = new Date(b.markedAt || b.date).getTime();
@@ -155,7 +197,7 @@ export default function TeacherDashboard() {
 
             <div>
               <h1 className="text-xl font-bold text-slate-900">
-                EduTrack
+                AttendEase
               </h1>
               <p className="text-sm text-slate-500">
                 Teacher Dashboard
@@ -181,11 +223,31 @@ export default function TeacherDashboard() {
               TEACHER PORTAL
             </p>
             <h2 className="mt-1 text-3xl font-bold text-slate-900">
-              Welcome back!
+              Welcome{teacher?.name ? `, ${teacher.name}` : ' back'}!
             </h2>
             <p className="mt-2 text-slate-500">
               Monitor student attendance and manage your daily activities.
             </p>
+            {!loading && assignments.length > 0 && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <label htmlFor="assigned-class-filter" className="text-xs font-semibold text-slate-500">
+                  Class:
+                </label>
+                <select
+                  id="assigned-class-filter"
+                  value={selectedAssignmentKey}
+                  onChange={(e) => setSelectedAssignmentKey(e.target.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 outline-none focus:border-blue-500"
+                >
+                  <option value="ALL">All assigned classes ({assignments.length})</option>
+                  {assignments.map((a) => (
+                    <option key={a.id ?? assignmentKey(a)} value={assignmentKey(a)}>
+                      {a.department} · {a.year} · Sec {a.section}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <button
@@ -197,6 +259,23 @@ export default function TeacherDashboard() {
             Refresh data
           </button>
         </div>
+
+        {/* Unassigned teacher notice */}
+        {!loading && !error && assignments.length === 0 && (
+          <div
+            role="status"
+            className="mb-6 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+          >
+            <AlertCircle size={20} className="shrink-0" />
+            <div>
+              <p className="font-semibold">No classes assigned yet</p>
+              <p className="mt-1">
+                No department, year, or section is assigned to your account.
+                Please contact your administrator to assign your teaching classes.
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Error message */}
         {error && (
@@ -220,7 +299,7 @@ export default function TeacherDashboard() {
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
             title="Active Students"
-            value={loading ? '—' : students.length}
+            value={loading ? '—' : visibleStudents.length}
             description="Currently active student records"
             icon={Users}
           />
@@ -316,7 +395,7 @@ export default function TeacherDashboard() {
           <div className="mt-3 flex flex-wrap justify-between gap-2 text-sm text-slate-600">
             <span>{presentCount} present</span>
             <span>{absentCount} absent</span>
-            <span>{Math.max(students.length - markedCount, 0)} not marked</span>
+            <span>{Math.max(visibleStudents.length - markedCount, 0)} not marked</span>
           </div>
         </section>
 

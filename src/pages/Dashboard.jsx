@@ -80,7 +80,39 @@ export default function Dashboard() {
   }
 
   useEffect(() => {
-    loadDashboard()
+    let cancelled = false
+
+    async function fetchInitial() {
+      try {
+        const [studentsData, attendanceData, summaryData] =
+          await Promise.all([
+            apiRequest('/api/students'),
+            apiRequest('/api/attendance'),
+            apiRequest('/api/attendance/summary/today'),
+          ])
+
+        if (cancelled) return
+
+        setStudents(studentsData)
+        setAttendance(attendanceData)
+        setTodayPresentCount(summaryData.present)
+        setError('')
+      } catch (error) {
+        if (!cancelled) {
+          setError(error.message || 'Failed to load dashboard data.')
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false)
+        }
+      }
+    }
+
+    fetchInitial()
+
+    return () => {
+      cancelled = true
+    }
   }, [])
 
 

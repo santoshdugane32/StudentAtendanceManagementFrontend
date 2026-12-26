@@ -27,8 +27,6 @@ import {
   X,
 } from 'lucide-react';
 
-const FACE_API_URL = 'http://localhost:8000';
-
 const initialForm = {
   rollNumber: '',
   fullName: '',
@@ -497,31 +495,12 @@ export default function StudentRegistration() {
       });
 
       const formData = new FormData();
-      formData.append('student_id', String(student.id));
       formData.append('file', imageFile);
 
-      const response = await fetch(`${FACE_API_URL}/register-face`, {
+      await apiRequest(`/api/students/${student.id}/face`, {
         method: 'POST',
         body: formData,
       });
-
-      const responseText = await response.text();
-
-      let result = {};
-
-      try {
-        result = responseText ? JSON.parse(responseText) : {};
-      } catch {
-        result = { detail: responseText };
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          result.detail ||
-            result.message ||
-            `Face registration failed (HTTP ${response.status}).`
-        );
-      }
 
       setFaceRegistered(true);
       setMessage(`Face registration completed for ${student.fullName}.`);
@@ -529,7 +508,7 @@ export default function StudentRegistration() {
     } catch (err) {
       setError(
         err.message ||
-          'Face registration failed. Check that the Python service is running.'
+          'Face registration failed. Please try again.'
       );
     } finally {
       setRegisteringFace(false);

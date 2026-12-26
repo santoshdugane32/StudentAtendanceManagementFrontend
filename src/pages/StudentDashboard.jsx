@@ -13,32 +13,25 @@ import {
   Clock,
 } from 'lucide-react';
 
-const API_BASE_URL = 'http://localhost:8081';
+import { apiRequest } from '../services/api';
+import { getTodayInKolkata } from '../utils/dateUtils';
 
-function getToday() {
-  const now = new Date();
+async function fetchStudentDashboardData() {
+  const studentData = await apiRequest('/api/students/me');
 
-  return [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, '0'),
-    String(now.getDate()).padStart(2, '0'),
-  ].join('-');
-}
-
-async function fetchApi(path, token) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(
-      `Request failed (${response.status}). Please check your account access.`
-    );
+  if (!studentData?.id) {
+    throw new Error('Your student profile could not be found.');
   }
 
-  return response.json();
+  const attendanceData = await apiRequest(
+    `/api/attendance/student/${studentData.id}`
+  );
+
+  if (!Array.isArray(attendanceData)) {
+    throw new Error('Unexpected attendance response from the server.');
+  }
+
+  return { studentData, attendanceData };
 }
 
 function StatCard({ title, value, description, icon: Icon }) {
@@ -68,9 +61,7 @@ export default function StudentDashboard() {
   const [error, setError] = useState('');
 
   async function loadDashboard() {
-    const token = sessionStorage.getItem('jwtToken');
-
-    if (!token) {
+    if (!sessionStorage.getItem('jwtToken')) {
       navigate('/login', { replace: true });
       return;
     }
@@ -79,32 +70,7 @@ export default function StudentDashboard() {
     setError('');
 
     try {
-      /*
-       * Secure backend endpoint required:
-       * GET /api/students/me
-       *
-       * It should return the student profile belonging to the
-       * currently authenticated student's account.
-       */
-      const studentData = await fetchApi('/api/students/me', token);
-
-      if (!studentData?.id) {
-        throw new Error('Your student profile could not be found.');
-      }
-
-      /*
-       * Existing endpoint:
-       * GET /api/attendance/student/{studentId}
-       */
-      const attendanceData = await fetchApi(
-        `/api/attendance/student/${studentData.id}`,
-        token
-      );
-
-      if (!Array.isArray(attendanceData)) {
-        throw new Error('Unexpected attendance response from the server.');
-      }
-
+      const { studentData, attendanceData } = await fetchStudentDashboardData();
       setStudent(studentData);
       setAttendance(attendanceData);
     } catch (err) {
@@ -115,15 +81,46 @@ export default function StudentDashboard() {
   }
 
   useEffect(() => {
-    loadDashboard();
-  }, []);
+    if (!sessionStorage.getItem('jwtToken')) {
+      navigate('/login', { replace: true });
+      return;
+    }
+
+    let cancelled = false;
+
+    async function fetchInitial() {
+      try {
+        const { studentData, attendanceData } = await fetchStudentDashboardData();
+
+        if (cancelled) return;
+
+        setStudent(studentData);
+        setAttendance(attendanceData);
+        setError('');
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Unable to load your dashboard.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchInitial();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
 
   function handleLogout() {
     sessionStorage.removeItem('jwtToken');
     navigate('/login', { replace: true });
   }
 
-  const today = getToday();
+  const today = getTodayInKolkata();
 
   const sortedAttendance = [...attendance].sort((a, b) =>
     String(b.date || '').localeCompare(String(a.date || ''))
@@ -160,7 +157,7 @@ export default function StudentDashboard() {
 
             <div>
               <h1 className="text-xl font-bold text-slate-900">
-                EduTrack
+                AttendEase
               </h1>
               <p className="text-sm text-slate-500">
                 Student Dashboard

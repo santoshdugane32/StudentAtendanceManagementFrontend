@@ -57,7 +57,43 @@ export default function Attendance() {
   }
 
   useEffect(() => {
-    loadAttendance();
+    let cancelled = false;
+
+    async function fetchInitial() {
+      try {
+        const [studentData, attendanceData] = await Promise.all([
+          apiRequest('/api/students'),
+          apiRequest('/api/attendance'),
+        ]);
+
+        if (cancelled) return;
+
+        if (
+          !Array.isArray(studentData) ||
+          !Array.isArray(attendanceData)
+        ) {
+          throw new Error('The backend returned an unexpected response.');
+        }
+
+        setStudents(studentData);
+        setAttendance(attendanceData);
+        setError('');
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || 'Failed to load attendance.');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchInitial();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const dailyRecords = attendance.filter(

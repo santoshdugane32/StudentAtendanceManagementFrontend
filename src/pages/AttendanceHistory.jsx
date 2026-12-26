@@ -3,9 +3,17 @@ import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, CalendarCheck, LoaderCircle } from 'lucide-react';
 import { apiRequest } from '../services/api';
+import { getRoleFromToken } from '../services/authService.js';
 
 export default function AttendanceHistory() {
   const { studentId } = useParams();
+  const role = getRoleFromToken();
+  const backLink =
+    role === 'ADMIN'
+      ? { to: '/students', label: 'Back to Students' }
+      : role === 'TEACHER'
+        ? { to: '/teacher-dashboard', label: 'Back to Dashboard' }
+        : { to: '/student-dashboard', label: 'Back to Dashboard' };
 
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -36,11 +44,11 @@ export default function AttendanceHistory() {
     <div className="min-h-screen bg-slate-50 p-5 text-slate-800 md:p-8">
       <div className="mx-auto max-w-5xl space-y-6">
         <Link
-          to="/students"
+          to={backLink.to}
           className="inline-flex items-center gap-2 text-sm font-medium text-blue-600 hover:text-blue-800"
         >
           <ArrowLeft size={18} />
-          Back to Students
+          {backLink.label}
         </Link>
 
         <div>
