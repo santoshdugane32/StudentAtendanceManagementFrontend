@@ -1,16 +1,26 @@
-# React + Vite
+# AttendEase — Frontend (React + Vite)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Web client for the AttendEase Student Attendance Management System. All browser API calls route through the Spring Boot backend (never directly to the FastAPI face-recognition service).
 
-Currently, two official plugins are available:
+## Local Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```bash
+npm install
+npm run dev
+```
 
-## React Compiler
+Copy `.env.example` to `.env` and set `VITE_API_BASE_URL` (defaults to `http://localhost:8081` in local development). Never place secrets, API keys, or FastAPI URLs in `VITE_*` variables.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Scripts
 
-## Expanding the ESLint configuration
+- `npm run dev` — start Vite dev server
+- `npm run lint` — run ESLint
+- `npm run test:service` — run API/service unit tests (`node --test`)
+- `npm test` — run Vitest component and configuration tests
+- `npm run build` — build production bundle (requires explicit non-local `https://` `VITE_API_BASE_URL`; validated in `vite.config.js`)
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Staging & Production Deployment
+
+See the single authoritative deployment runbook in the backend repository:
+
+`Backend/StudentAttendenceManageSystem/docs/deployment/attendease-staging-runbook.md`
