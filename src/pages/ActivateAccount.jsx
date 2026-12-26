@@ -81,7 +81,7 @@ export default function ActivateAccount() {
             </div>
 
             <div>
-              <h1 className="text-xl font-bold">EduTrack</h1>
+              <h1 className="text-xl font-bold">AttendEase</h1>
               <p className="text-sm text-blue-100">
                 Attendance Management
               </p>
@@ -119,7 +119,7 @@ export default function ActivateAccount() {
 
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  EduTrack
+                  AttendEase
                 </h1>
                 <p className="text-sm text-slate-500">
                   Attendance Management

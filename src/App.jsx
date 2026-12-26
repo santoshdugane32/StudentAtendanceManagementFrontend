@@ -15,7 +15,7 @@ import Settings from './pages/Settings';
 import ActivateAccount from './pages/ActivateAccount';
 
 
-import { getRoleFromToken } from './services/authService';
+import { getRoleFromToken } from './services/authService.js';
 
 function getDashboardPath(role) {
   switch (role) {
@@ -176,12 +176,14 @@ export default function App() {
           }
         />
 
-        {/* Unknown routes */}
-        <Route path="*" element={<RoleDashboardRedirect />} />
+        {/* Public account activation */}
         <Route
           path="/activate-account"
           element={<ActivateAccount />}
         />
+
+        {/* Unknown routes */}
+        <Route path="*" element={<RoleDashboardRedirect />} />
       </Routes>
     </BrowserRouter>
   );

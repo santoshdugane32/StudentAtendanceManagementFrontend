@@ -1,89 +1,59 @@
-
-import { apiRequest } from './api';
-
-const FACE_API_URL = 'http://localhost:8000';
-
-// Get today's date in local time: YYYY-MM-DD.
-function getTodayDate() {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
-}
+import { apiRequest } from './api.js';
 
 export async function recognizeAndMarkAttendance(imageFile) {
-  // Step 1: Send the captured image to Python.
   const formData = new FormData();
   formData.append('file', imageFile);
 
-  const faceResponse = await fetch(
-    `${FACE_API_URL}/recognize-face`,
-    {
+  try {
+    // Authenticated Spring Boot endpoint calls FastAPI server-to-server
+    // and enforces the one-attendance-per-student-per-day rule.
+    const attendanceResult = await apiRequest('/api/attendance/face', {
       method: 'POST',
       body: formData,
-    }
-  );
-
-  let faceResult;
-
-  try {
-    faceResult = await faceResponse.json();
-  } catch {
-    throw new Error('The face recognition service returned an invalid response.');
-  }
-
-  if (!faceResponse.ok) {
-    throw new Error(
-      faceResult.detail || 'Face recognition failed.'
-    );
-  }
-
-  // Step 2: Stop if the face is not recognized.
-  if (!faceResult.recognized) {
-    return {
-      success: false,
-      type: 'NOT_RECOGNIZED',
-      message: faceResult.message || 'No registered student was recognized.',
-    };
-  }
-
-  // Step 3: Request attendance from Spring Boot.
-  const attendanceData = {
-    studentId: faceResult.student_id,
-    date: getTodayDate(),
-    status: 'PRESENT',
-  };
-
-  try {
-    const attendanceResult = await apiRequest('/api/attendance', {
-      method: 'POST',
-      body: JSON.stringify(attendanceData),
     });
 
     return {
       success: true,
       type: 'MARKED',
-      studentId: faceResult.student_id,
-      similarity: faceResult.similarity,
+      studentId: attendanceResult?.studentId ?? null,
       attendance: attendanceResult,
       message: 'Attendance marked successfully.',
     };
   } catch (error) {
-    // Spring Boot rejects attendance already recorded for today.
+    const code = error?.code || '';
+    const message = error?.message || '';
+    const lower = message.toLowerCase();
+
     if (
-      error.message?.toLowerCase().includes('attendance already exists')
+      code === 'ATTENDANCE_ALREADY_EXISTS' ||
+      error?.status === 409 ||
+      lower.includes('attendance already exists')
     ) {
       return {
         success: false,
         type: 'ALREADY_MARKED',
-        studentId: faceResult.student_id,
         message: 'This student has already been marked present today.',
       };
     }
 
-    // Preserve authentication and other backend errors.
+    // Only treat genuine recognition misses as NOT_RECOGNIZED.
+    // Timeouts, DB failures, invalid images, and 5xx errors propagate as thrown errors.
+    if (
+      code === 'FACE_NOT_RECOGNIZED' ||
+      lower.includes('face not recognized') ||
+      lower.includes('could not be recognized') ||
+      lower.includes('no matching student') ||
+      lower.includes('no student faces registered')
+    ) {
+      return {
+        success: false,
+        type: 'NOT_RECOGNIZED',
+        message:
+          message ||
+          'Face not recognized. Please try again or contact your administrator.',
+      };
+    }
+
     throw error;
   }
 }

@@ -1,5 +1,8 @@
+import { createApiError, parseApiError } from './api';
 
-const API_BASE_URL = 'http://localhost:8081';
+const API_BASE_URL = (
+  import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8081'
+).replace(/\/+$/, '');
 
 function decodeTokenRole(token) {
   try {
@@ -41,18 +44,29 @@ export function getRoleFromToken() {
 }
 
 export async function loginUser(email, password) {
-  const response = await fetch(`${API_BASE_URL}/api/auth/login`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ email, password }),
-  });
+  let response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email, password }),
+    });
+  } catch {
+    throw createApiError({
+      status: 0,
+      code: 'NETWORK_ERROR',
+      message: 'Unable to reach the server. Please check your connection and try again.',
+      fieldErrors: [],
+      validationErrors: null,
+    });
+  }
 
   const data = await response.text();
 
   if (!response.ok) {
-    throw new Error(data || 'Login failed. Check your credentials.');
+    throw createApiError(parseApiError(data, response.status));
   }
 
   const token = data.trim();
@@ -68,22 +82,4 @@ export async function loginUser(email, password) {
   }
 
   return { token, role };
-}
-
-export async function registerUser(name, email, password) {
-  const response = await fetch(`${API_BASE_URL}/api/auth/register`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ name, email, password }),
-  });
-
-  const data = await response.text();
-
-  if (!response.ok) {
-    throw new Error(data || 'Registration failed.');
-  }
-
-  return data;
 }

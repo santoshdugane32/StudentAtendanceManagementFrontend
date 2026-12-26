@@ -9,7 +9,7 @@ import {
   EyeOff,
   LoaderCircle,
 } from 'lucide-react';
-import { loginUser } from '../services/authService';
+import { loginUser } from '../services/authService.js';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -64,7 +64,7 @@ export default function Login() {
             </div>
 
             <div>
-              <h1 className="text-xl font-bold">EduTrack</h1>
+              <h1 className="text-xl font-bold">AttendEase</h1>
               <p className="text-sm text-blue-100">
                 Attendance Management
               </p>
@@ -101,7 +101,7 @@ export default function Login() {
 
               <div>
                 <h1 className="text-xl font-bold text-slate-900">
-                  EduTrack
+                  AttendEase
                 </h1>
                 <p className="text-sm text-slate-500">
                   Attendance Management
